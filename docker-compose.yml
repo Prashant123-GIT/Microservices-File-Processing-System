@@ -1,0 +1,90 @@
+services:
+  rabbitmq:
+    image: rabbitmq:3-management
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: user
+      RABBITMQ_DEFAULT_PASS: password
+    networks:
+      - file-net
+
+  redis:
+    image: redis:alpine
+    ports:
+      - "6379:6379"
+    networks:
+      - file-net
+
+  api-gateway:
+    build: ./api-gateway
+    restart: always
+    ports:
+      - "3000:3000"
+    environment:
+      UPLOAD_SERVICE_URL: http://upload-service:3001
+    depends_on:
+      - upload-service
+    networks:
+      - file-net
+
+  upload-service:
+    build: ./upload-service
+    restart: always
+    ports:
+      - "3001:3001"
+    environment:
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://user:password@rabbitmq:5672
+    depends_on:
+      - redis
+      - rabbitmq
+    volumes:
+      - shared-storage:/shared-storage
+    networks:
+      - file-net
+
+  worker-service:
+    build: ./worker-service
+    restart: always
+    environment:
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://user:password@rabbitmq:5672
+    depends_on:
+      - redis
+      - rabbitmq
+      - upload-service
+    volumes:
+      - shared-storage:/shared-storage
+    networks:
+      - file-net
+
+  notification-service:
+    build: ./notification-service
+    restart: always
+    ports:
+      - "3003:3003"
+    environment:
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      - redis
+    networks:
+      - file-net
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "5173:80"
+    depends_on:
+      - api-gateway
+      - notification-service
+    networks:
+      - file-net
+
+networks:
+  file-net:
+    driver: bridge
+
+volumes:
+  shared-storage:
